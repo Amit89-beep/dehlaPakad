@@ -15,6 +15,13 @@ type CloudflareRequest = Request & {
   runtime?: { cloudflare?: { env?: unknown; context?: unknown } };
 };
 
+type DurableObjectNamespaceLike = {
+  idFromName: (name: string) => { toString: () => string };
+  get: (id: { toString: () => string }) => {
+    fetch: (request: Request, env?: unknown, ctx?: unknown) => Promise<Response> | Response;
+  };
+};
+
 let serverEntryPromise: Promise<ServerEntry> | undefined;
 
 async function getServerEntry(): Promise<ServerEntry> {
@@ -63,7 +70,8 @@ export default {
         console.log(`[server] Incoming WS upgrade for room=${room} url=${request.url}`);
         try {
           const runtimeEnv = (request as CloudflareRequest).runtime?.cloudflare?.env;
-          const bindings = (env ?? runtimeEnv) as { ROOMS?: DurableObjectNamespace } | undefined;
+          const bindings = (env ?? runtimeEnv) as
+            { ROOMS?: DurableObjectNamespaceLike } | undefined;
           const rooms = bindings?.ROOMS;
           if (!rooms) {
             console.error("ROOMS bindings missing in env");
