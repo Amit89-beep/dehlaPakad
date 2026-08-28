@@ -7,6 +7,10 @@ bindings = [
   { name = "ROOMS", class_name = "Room" }
 ]
 
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
 [build]
 command = "npm run build"
 upload_format = "modules"
