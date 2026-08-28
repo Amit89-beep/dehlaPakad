@@ -1,0 +1,12 @@
+name = "dehla-pakad"
+main = "src/worker-entry.ts"
+compatibility_date = "2026-08-26"
+
+[durable_objects]
+bindings = [
+  { name = "ROOMS", class_name = "Room" }
+]
+
+[build]
+command = "npm run build"
+upload_format = "modules"

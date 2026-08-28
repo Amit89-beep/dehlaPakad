@@ -1,8 +1,51 @@
 export type Suit = "S" | "H" | "D" | "C";
 export type Card = { suit: Suit; rank: string; v: number; id: string };
+export type Play = { player: number; card: Card };
+export type Phase = "idle" | "remaining-deal" | "play" | "reveal" | "hand-over";
+export type PlayerCount = 2 | 4;
+export type Score = { hands: [number, number]; kots: [number, number] };
+export type SeatInfo = {
+  id?: string;
+  name?: string;
+  bot?: boolean;
+  permanentBot?: boolean;
+};
+export type RoomSettings = {
+  playerCount: PlayerCount;
+  hostId: string | null;
+};
+
+export type Game = {
+  phase: Phase;
+  handId: number;
+  hands: Card[][];
+  deckRest: Card[];
+  openingCards: Card[];
+  trump: Suit | null;
+  dealer: number;
+  turn: number;
+  plays: Play[];
+  pile: Card[];
+  streakTeam: number | null;
+  streakCount: number;
+  captured: [Card[], Card[]];
+  tricksWon: [number, number];
+  trickNo: number;
+  revealWinner: number | null;
+  log: string[];
+  sweepToast: string | null;
+  sweeping: boolean;
+  result: { team: number; tens: [number, number]; kot: boolean } | null;
+  score: Score;
+};
 
 export const SUITS: Suit[] = ["S", "H", "D", "C"];
-export const SUIT_ICON: Record<Suit, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
+export const SUIT_ICON: Record<Suit, string> = {
+  S: "\u2660",
+  H: "\u2665",
+  D: "\u2666",
+  C: "\u2663",
+};
 export const SUIT_NAME: Record<Suit, string> = {
   S: "Spades",
   H: "Hearts",
@@ -27,9 +70,75 @@ const RANKS: Array<[string, number]> = [
   ["A", 14],
 ];
 
-export const PLAYERS = ["You", "Bot Left", "Partner", "Bot Right"] as const;
-export const teamOf = (p: number) => p % 2; // 0 = You+Partner, 1 = Bots
-export const TEAM_NAME = ["You & Partner", "Bots"] as const;
+export const PLAYERS = ["South", "West", "North", "East"] as const;
+export const LOCAL_PLAYERS = ["You", "Bot Left", "Partner", "Bot Right"] as const;
+export const TEAM_NAME = ["Team 1", "Team 2"] as const;
+export const LOCAL_TEAM_NAME = ["You & Partner", "Bots"] as const;
+export const DEFAULT_ROOM_SETTINGS: RoomSettings = { playerCount: 2, hostId: null };
+export const HUMAN_SEAT_ORDER: Record<PlayerCount, readonly number[]> = {
+  2: [0, 2],
+  4: [0, 2, 1, 3],
+};
+
+export const teamOf = (p: number) => p % 2;
+
+export function createScore(): Score {
+  return { hands: [0, 0], kots: [0, 0] };
+}
+
+export function cloneScore(score: Score = createScore()): Score {
+  return {
+    hands: [score.hands[0] ?? 0, score.hands[1] ?? 0],
+    kots: [score.kots[0] ?? 0, score.kots[1] ?? 0],
+  };
+}
+
+export function addHandScore(score: Score, team: number, kot: boolean): Score {
+  const next = cloneScore(score);
+  const safeTeam = team === 1 ? 1 : 0;
+  next.hands[safeTeam] += 1;
+  if (kot) next.kots[safeTeam] += 1;
+  return next;
+}
+
+export function normalizePlayerCount(value: unknown): PlayerCount {
+  return Number(value) === 4 ? 4 : 2;
+}
+
+export function humanSeatOrder(playerCount: PlayerCount): readonly number[] {
+  return HUMAN_SEAT_ORDER[playerCount];
+}
+
+export function emptyGame(
+  dealer = 3,
+  score: Score = createScore(),
+  log: string[] = ['Press "Deal Hand" to start.'],
+  handId = 0,
+): Game {
+  return {
+    phase: "idle",
+    handId,
+    hands: [[], [], [], []],
+    deckRest: [],
+    openingCards: [],
+    trump: null,
+    dealer,
+    turn: (dealer + 1) % 4,
+    plays: [],
+    pile: [],
+    streakTeam: null,
+    streakCount: 0,
+    captured: [[], []],
+    tricksWon: [0, 0],
+    trickNo: 0,
+    revealWinner: null,
+    log,
+    sweepToast: null,
+    sweeping: false,
+    result: null,
+    score: cloneScore(score),
+  };
+}
 
 export function newDeck(): Card[] {
   const deck: Card[] = [];
@@ -59,8 +168,6 @@ export function legalCards(hand: Card[], leadSuit: Suit | null): Card[] {
   const follow = hand.filter((c) => c.suit === leadSuit);
   return follow.length ? follow : hand;
 }
-
-export type Play = { player: number; card: Card };
 
 export function trickWinner(plays: Play[], trump: Suit | null): number {
   const lead = plays[0]!.card.suit;

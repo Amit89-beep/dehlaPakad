@@ -1,10 +1,18 @@
 import "./lib/error-capture";
+// Ensure Durable Object class is included in the bundle
+import Room from "./durable/room";
+// Export the Room class so Wrangler can register the Durable Object binding
+export { Room } from "./durable/room";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
+};
+
+type CloudflareRequest = Request & {
+  runtime?: { cloudflare?: { env?: unknown; context?: unknown } };
 };
 
 let serverEntryPromise: Promise<ServerEntry> | undefined;
@@ -47,6 +55,30 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const url = new URL(request.url);
+      // Route websocket upgrades for multiplayer to the Durable Object named by path: /ws/:room
+      if (url.pathname.startsWith("/ws/")) {
+        const parts = url.pathname.split("/").filter(Boolean);
+        const room = (parts[1] || "").toUpperCase();
+        console.log(`[server] Incoming WS upgrade for room=${room} url=${request.url}`);
+        try {
+          const runtimeEnv = (request as CloudflareRequest).runtime?.cloudflare?.env;
+          const bindings = (env ?? runtimeEnv) as { ROOMS?: DurableObjectNamespace } | undefined;
+          const rooms = bindings?.ROOMS;
+          if (!rooms) {
+            console.error("ROOMS bindings missing in env");
+            return new Response("ROOMS bindings missing", { status: 500 });
+          }
+          const id = rooms.idFromName(room);
+          console.log(`[server] forwarding WS to DO id=${id.toString()}`);
+          const stub = rooms.get(id);
+          return await stub.fetch(request, env, ctx);
+        } catch (e) {
+          console.error("WS route error", e);
+          return new Response("failed to forward websocket", { status: 500 });
+        }
+      }
+
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       return await normalizeCatastrophicSsrResponse(response);
